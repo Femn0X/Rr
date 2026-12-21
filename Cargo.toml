@@ -5,4 +5,11 @@ edition = "2021"
 description = "A tiny, dependency-free typed object registry"
 license = "MIT"
 
+[lib]
+path = "main.rs"
+
+[[bin]]
+name = "rr-demo"
+path = "src/main.rs"
+
 [dependencies]
