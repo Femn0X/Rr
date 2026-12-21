@@ -2,6 +2,7 @@ use std::any::Any as StdAny;
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LockResult, RwLock, RwLockReadGuard, RwLockWriteGuard, OnceLock};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -134,6 +135,121 @@ impl Registry {
     }
 }
 
+/// A cheaply cloneable, thread-safe shared value.
+///
+/// Clones point to the same value. Reads and writes are protected by an
+/// `RwLock`; lock poisoning is reported to the caller.
+pub struct Shared<T> {
+    value: Arc<RwLock<T>>,
+}
+
+impl<T> Clone for Shared<T> {
+    fn clone(&self) -> Self {
+        Self {
+            value: Arc::clone(&self.value),
+        }
+    }
+}
+
+impl<T> Shared<T> {
+    pub fn new(value: T) -> Self {
+        Self {
+            value: Arc::new(RwLock::new(value)),
+        }
+    }
+
+    pub fn read(&self) -> LockResult<RwLockReadGuard<'_, T>> {
+        self.value.read()
+    }
+
+    pub fn write(&self) -> LockResult<RwLockWriteGuard<'_, T>> {
+        self.value.write()
+    }
+
+    pub fn strong_count(&self) -> usize {
+        Arc::strong_count(&self.value)
+    }
+
+    pub fn ptr_eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.value, &other.value)
+    }
+}
+
+/// A small atomic counter suitable for sharing between threads.
+pub struct Counter {
+    value: AtomicU64,
+}
+
+impl Counter {
+    pub const fn new(initial: u64) -> Self {
+        Self {
+            value: AtomicU64::new(initial),
+        }
+    }
+
+    pub fn get(&self) -> u64 {
+        self.value.load(Ordering::Relaxed)
+    }
+
+    /// Adds one and returns the new value.
+    pub fn increment(&self) -> u64 {
+        self.value.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+    }
+
+    /// Adds `amount` and returns the previous value.
+    pub fn add(&self, amount: u64) -> u64 {
+        self.value.fetch_add(amount, Ordering::Relaxed)
+    }
+
+    pub fn reset(&self, value: u64) -> u64 {
+        self.value.swap(value, Ordering::Relaxed)
+    }
+}
+
+impl Default for Counter {
+    fn default() -> Self {
+        Self::new(0)
+    }
+}
+
+/// A value that can be initialized at most once.
+pub struct OnceValue<T> {
+    value: OnceLock<T>,
+}
+
+impl<T> OnceValue<T> {
+    pub const fn new() -> Self {
+        Self {
+            value: OnceLock::new(),
+        }
+    }
+
+    pub fn get(&self) -> Option<&T> {
+        self.value.get()
+    }
+
+    pub fn set(&self, value: T) -> Result<(), T> {
+        self.value.set(value)
+    }
+
+    pub fn get_or_init<F>(&self, init: F) -> &T
+    where
+        F: FnOnce() -> T,
+    {
+        self.value.get_or_init(init)
+    }
+
+    pub fn is_initialized(&self) -> bool {
+        self.value.get().is_some()
+    }
+}
+
+impl<T> Default for OnceValue<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,5 +295,34 @@ mod tests {
         registry.insert(2_u8);
         registry.clear();
         assert!(registry.is_empty());
+    }
+
+    #[test]
+    fn shared_clones_observe_the_same_value() {
+        let value = Shared::new(10);
+        let clone = value.clone();
+        assert!(value.ptr_eq(&clone));
+        *clone.write().unwrap() += 5;
+        assert_eq!(*value.read().unwrap(), 15);
+        assert_eq!(value.strong_count(), 2);
+    }
+
+    #[test]
+    fn counter_updates_atomically() {
+        let counter = Counter::new(4);
+        assert_eq!(counter.increment(), 5);
+        assert_eq!(counter.add(3), 5);
+        assert_eq!(counter.get(), 8);
+        assert_eq!(counter.reset(1), 8);
+        assert_eq!(counter.get(), 1);
+    }
+
+    #[test]
+    fn once_value_initializes_once() {
+        let value = OnceValue::new();
+        assert!(!value.is_initialized());
+        assert_eq!(value.get_or_init(|| String::from("ready")), "ready");
+        assert_eq!(value.get_or_init(|| String::from("other")), "ready");
+        assert!(value.set(String::from("late")).is_err());
     }
 }
