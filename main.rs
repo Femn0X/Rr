@@ -32,13 +32,24 @@ pub struct SBox<T> {
 
 impl<T> SBox<T> {
     pub fn new(value: T) -> Self {
-        Self { val: value, id: NEXT_ID.fetch_add(1, Ordering::Relaxed) }
+        Self {
+            val: value,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+        }
     }
 
-    pub fn id(&self) -> u64 { self.id }
-    pub fn get(&self) -> &T { &self.val }
-    pub fn get_mut(&mut self) -> &mut T { &mut self.val }
-    pub fn into_inner(self) -> T { self.val }
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+    pub fn get(&self) -> &T {
+        &self.val
+    }
+    pub fn get_mut(&mut self) -> &mut T {
+        &mut self.val
+    }
+    pub fn into_inner(self) -> T {
+        self.val
+    }
 }
 
 /// A typed key into a [Registry].
@@ -49,11 +60,15 @@ pub struct Handle<T> {
 
 impl<T> Copy for Handle<T> {}
 impl<T> Clone for Handle<T> {
-    fn clone(&self) -> Self { *self }
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
 impl<T> Handle<T> {
-    pub fn id(&self) -> u64 { self.id }
+    pub fn id(&self) -> u64 {
+        self.id
+    }
 }
 
 /// Stores values of different types behind stable, typed handles.
@@ -63,37 +78,60 @@ pub struct Registry {
 }
 
 impl Registry {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     pub fn insert<T>(&mut self, value: T) -> Handle<T>
-    where T: StdAny + Send + Sync {
+    where
+        T: StdAny + Send + Sync,
+    {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         self.values.insert(id, Box::new(value));
-        Handle { id, marker: PhantomData }
+        Handle {
+            id,
+            marker: PhantomData,
+        }
     }
 
     pub fn get<T>(&self, handle: Handle<T>) -> Option<&T>
-    where T: StdAny + Send + Sync {
+    where
+        T: StdAny + Send + Sync,
+    {
         self.values.get(&handle.id)?.downcast_ref::<T>()
     }
 
     pub fn get_mut<T>(&mut self, handle: Handle<T>) -> Option<&mut T>
-    where T: StdAny + Send + Sync {
+    where
+        T: StdAny + Send + Sync,
+    {
         self.values.get_mut(&handle.id)?.downcast_mut::<T>()
     }
 
     pub fn remove<T>(&mut self, handle: Handle<T>) -> Option<T>
-    where T: StdAny + Send + Sync {
-        self.values.remove(&handle.id)?.downcast::<T>().ok().map(|value| *value)
+    where
+        T: StdAny + Send + Sync,
+    {
+        self.values
+            .remove(&handle.id)?
+            .downcast::<T>()
+            .ok()
+            .map(|value| *value)
     }
 
     pub fn contains<T>(&self, handle: Handle<T>) -> bool {
         self.values.contains_key(&handle.id)
     }
 
-    pub fn len(&self) -> usize { self.values.len() }
-    pub fn is_empty(&self) -> bool { self.values.is_empty() }
-    pub fn clear(&mut self) { self.values.clear(); }
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+    pub fn clear(&mut self) {
+        self.values.clear();
+    }
 }
 
 #[cfg(test)]
